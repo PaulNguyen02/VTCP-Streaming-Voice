@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+  <title>Document</title>
+</head>
+<body>
+  <h2>Test Mic Control</h2>
+  <button id="btnOn">Mic ON</button>
+  <button id="btnOff">Mic OFF</button>
+  <script>
+    const socket = io('ws://localhost:3000', { 
+      transports: ["websocket"],
+      reconnection: false,
+    });
+    let mediaRecorder, stream;
+
+    socket.on("connect", () => {
+      console.log("Connected to server");
+    });
+
+    socket.on('conflict', (data) => {
+      alert(data.reason); 
+      socket.disconnect(); 
+    });
+
+    document.getElementById("btnOn").addEventListener("click", async () => {
+      try {
+        // Lấy quyền truy cập micro
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+
+        mediaRecorder.ondataavailable = async (event) => {
+          if (event.data && event.data.size > 0) {
+            // Đọc chunk blob thành base64
+            const arrayBuffer = await event.data.arrayBuffer();
+            const base64Data = arrayBufferToBase64(arrayBuffer);
+            const audioPayload = {
+              type: "audio",
+              data: base64Data,
+            };
+            socket.emit("on", audioPayload);
+          }
+        };
+        mediaRecorder.start(300); // gửi mỗi 300ms
+        console.log("Mic ON & streaming audio...");
+      } catch (err) {
+        console.error("Mic error:", err);
+      }
+    });
+
+    document.getElementById("btnOff").addEventListener("click", () => {
+      if (mediaRecorder) {
+        mediaRecorder.ondataavailable = null;
+        socket.emit("off");
+        mediaRecorder.stop();
+        console.log("Mic OFF");
+      }
+      if (stream) {
+        stream.getTracks().forEach(track => {
+          console.log("Stopping track:", track.kind, track.readyState);
+          track.stop();
+        });
+        stream = null;
+      }
+    });
+
+    function arrayBufferToBase64(buffer) {
+      let binary = '';
+      const bytes = new Uint8Array(buffer);
+      const len = bytes.byteLength;
+      for (let i = 0; i < len; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    }
+  </script>
+  
+</body>
+</html>
